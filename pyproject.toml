@@ -1,0 +1,29 @@
+[project]
+name = "us-cn-mapper"
+version = "0.1.0"
+description = "美股异动→A股产业链映射工具"
+requires-python = ">=3.11"
+dependencies = [
+    "yfinance>=0.2.36",
+    "akshare>=1.14",
+    "openai>=1.30",
+    "apscheduler>=3.10",
+    "requests>=2.31",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2",
+    "pytest-mock>=3.14",
+    "respx>=0.21",
+]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
