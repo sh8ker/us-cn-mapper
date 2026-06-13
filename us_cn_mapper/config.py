@@ -32,10 +32,10 @@ DEFAULT_DB_PATH: Path = Path(__file__).parent / "data" / "mappings.db"
 class Settings(BaseSettings):
     """应用配置，从环境变量或 .env 文件加载。"""
 
-    # LLM 配置
-    deepseek_api_key: str = ""
-    deepseek_base_url: str = "https://api.deepseek.com"
-    deepseek_model: str = "deepseek-chat"
+    # LLM 配置 — 支持 Gemini / DeepSeek / OpenAI 兼容接口
+    llm_api_key: str = ""
+    llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    llm_model: str = "gemini-2.5-flash"
 
     # 飞书推送
     feishu_webhook_url: str = ""

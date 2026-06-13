@@ -69,9 +69,9 @@ def test_map_single_stage_valid_json(mock_settings, mock_create_client, nvda_eve
     """单只美股异动的完整映射流程 — LLM 返回合法 JSON。"""
     # 配置 mock
     mock_settings.return_value = MagicMock(
-        deepseek_model="deepseek-chat",
-        deepseek_api_key="test-key",
-        deepseek_base_url="https://api.deepseek.com",
+        llm_model="gemini-2.5-flash",
+        llm_api_key="test-key",
+        llm_base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
     )
     mock_client = MagicMock()
     mock_client.chat.completions.create.return_value = _make_mock_response(valid_llm_json)
@@ -96,7 +96,7 @@ def test_map_single_stage_valid_json(mock_settings, mock_create_client, nvda_eve
     call_args = mock_client.chat.completions.create.call_args
     assert call_args.kwargs["temperature"] == 0.3
     assert call_args.kwargs["response_format"] == {"type": "json_object"}
-    assert call_args.kwargs["model"] == "deepseek-chat"
+    assert call_args.kwargs["model"] == "gemini-2.5-flash"
 
 
 # ── 测试：非法 JSON 触发优雅降级 ──────────────────────────────────────────
@@ -106,9 +106,9 @@ def test_map_single_stage_valid_json(mock_settings, mock_create_client, nvda_eve
 def test_map_single_stage_invalid_json(mock_settings, mock_create_client, nvda_event):
     """LLM 返回非法 JSON 时触发优雅降级。"""
     mock_settings.return_value = MagicMock(
-        deepseek_model="deepseek-chat",
-        deepseek_api_key="test-key",
-        deepseek_base_url="https://api.deepseek.com",
+        llm_model="gemini-2.5-flash",
+        llm_api_key="test-key",
+        llm_base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
     )
     mock_client = MagicMock()
     mock_client.chat.completions.create.return_value = _make_mock_response("这不是合法的JSON")
@@ -130,9 +130,9 @@ def test_map_single_stage_invalid_json(mock_settings, mock_create_client, nvda_e
 def test_map_single_stage_api_failure_retries(mock_settings, mock_create_client, nvda_event):
     """API 调用失败时触发重试（3次），最终返回降级结果。"""
     mock_settings.return_value = MagicMock(
-        deepseek_model="deepseek-chat",
-        deepseek_api_key="test-key",
-        deepseek_base_url="https://api.deepseek.com",
+        llm_model="gemini-2.5-flash",
+        llm_api_key="test-key",
+        llm_base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
     )
     mock_client = MagicMock()
     mock_client.chat.completions.create.side_effect = Exception("API connection error")
@@ -154,9 +154,9 @@ def test_map_single_stage_api_failure_retries(mock_settings, mock_create_client,
 def test_map_single_stage_retry_then_success(mock_settings, mock_create_client, nvda_event, valid_llm_json):
     """API 前两次失败，第三次成功。"""
     mock_settings.return_value = MagicMock(
-        deepseek_model="deepseek-chat",
-        deepseek_api_key="test-key",
-        deepseek_base_url="https://api.deepseek.com",
+        llm_model="gemini-2.5-flash",
+        llm_api_key="test-key",
+        llm_base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
     )
     mock_client = MagicMock()
     mock_client.chat.completions.create.side_effect = [
@@ -180,9 +180,9 @@ def test_map_single_stage_retry_then_success(mock_settings, mock_create_client, 
 def test_map_multiple_events(mock_settings, mock_create_client, valid_llm_json):
     """多只异动股批量处理。"""
     mock_settings.return_value = MagicMock(
-        deepseek_model="deepseek-chat",
-        deepseek_api_key="test-key",
-        deepseek_base_url="https://api.deepseek.com",
+        llm_model="gemini-2.5-flash",
+        llm_api_key="test-key",
+        llm_base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
     )
 
     events = [
@@ -256,9 +256,9 @@ def test_map_structured_not_implemented():
 def test_map_single_stage_partial_invalid_json(mock_settings, mock_create_client, nvda_event):
     """LLM 返回的 JSON 中部分字段缺失时，有效部分仍被保留。"""
     mock_settings.return_value = MagicMock(
-        deepseek_model="deepseek-chat",
-        deepseek_api_key="test-key",
-        deepseek_base_url="https://api.deepseek.com",
+        llm_model="gemini-2.5-flash",
+        llm_api_key="test-key",
+        llm_base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
     )
 
     # chain_paths 中有一个缺少 direction 字段

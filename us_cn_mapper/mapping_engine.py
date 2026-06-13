@@ -1,4 +1,7 @@
-"""LLM 产业链映射引擎 — 调用 DeepSeek 推理美股异动→A股产业链映射。"""
+"""LLM 产业链映射引擎 — 调用 LLM 推理美股异动→A股产业链映射。
+
+默认使用 Google Gemini Flash（免费），也支持任何 OpenAI 兼容接口。
+"""
 
 from __future__ import annotations
 
@@ -25,11 +28,11 @@ _MAX_RETRIES = 3
 
 
 def _create_client() -> OpenAI:
-    """创建 OpenAI 兼容客户端（连接 DeepSeek API）。"""
+    """创建 OpenAI 兼容客户端（默认连接 Gemini API）。"""
     settings = get_settings()
     return OpenAI(
-        api_key=settings.deepseek_api_key,
-        base_url=settings.deepseek_base_url,
+        api_key=settings.llm_api_key,
+        base_url=settings.llm_base_url,
     )
 
 
@@ -98,16 +101,18 @@ def map_single_stage(
 
     user_prompt = build_user_prompt(us_event, few_shot_examples)
 
-    # 在用户提示中追加 JSON Schema 提示（DeepSeek JSON Mode 需要在提示中说明格式）
+    # 在用户提示中追加 JSON Schema 提示
     schema_hint = f"\n请严格按照以下 JSON Schema 输出：\n{json.dumps(JSON_SCHEMA, ensure_ascii=False, indent=2)}"
+
     full_user_prompt = user_prompt + schema_hint
 
     last_error: Exception | None = None
 
     for attempt in range(1, _MAX_RETRIES + 1):
         try:
+            # Gemini OpenAI 兼容接口支持 response_format
             response = client.chat.completions.create(
-                model=settings.deepseek_model,
+                model=settings.llm_model,
                 messages=[
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": full_user_prompt},
