@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 from pathlib import Path
 
@@ -58,6 +59,7 @@ class Settings(BaseSettings):
     }
 
 
+@functools.lru_cache
 def get_settings() -> Settings:
-    """获取配置单例。"""
+    """获取配置单例（缓存）。"""
     return Settings()

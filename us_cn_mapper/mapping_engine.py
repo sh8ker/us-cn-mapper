@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import time
 from datetime import datetime
 
 from openai import OpenAI
@@ -25,6 +27,10 @@ logger = logging.getLogger(__name__)
 
 # 重试次数
 _MAX_RETRIES = 3
+_RETRY_BACKOFF_BASE = 2  # 秒，指数退避基数
+
+# A 股代码格式：6 位数字
+_A_STOCK_TICKER_RE = re.compile(r"^\d{6}$")
 
 
 def _create_client() -> OpenAI:
@@ -33,6 +39,7 @@ def _create_client() -> OpenAI:
     return OpenAI(
         api_key=settings.llm_api_key,
         base_url=settings.llm_base_url,
+        timeout=30.0,
     )
 
 
@@ -62,16 +69,22 @@ def _parse_llm_response(raw: str, us_event: USStockEvent) -> MappingResult:
         chain_paths = []
 
     try:
-        a_stocks = [
-            AStockBeneficiary(
-                ticker=s["ticker"],
-                name=s["name"],
-                reason=s["reason"],
-                confidence=float(s.get("confidence", 0.5)),
-            )
-            for s in data.get("a_stocks", [])
-        ]
-    except (KeyError, TypeError, ValueError) as exc:
+        a_stocks = []
+        for s in data.get("a_stocks", []):
+            ticker = s.get("ticker", "")
+            if not _A_STOCK_TICKER_RE.match(ticker):
+                logger.warning("LLM 返回无效 A 股代码 '%s'，已过滤", ticker)
+                continue
+            try:
+                a_stocks.append(AStockBeneficiary(
+                    ticker=ticker,
+                    name=s.get("name", ""),
+                    reason=s.get("reason", ""),
+                    confidence=float(s.get("confidence", 0.5)),
+                ))
+            except (ValueError, TypeError):
+                logger.warning("A 股标的解析失败: %s", s)
+    except (KeyError, TypeError) as exc:
         logger.warning("解析 a_stocks 失败: %s", exc)
         a_stocks = []
 
@@ -97,6 +110,17 @@ def map_single_stage(
         MappingResult 映射结果，LLM 失败时返回降级结果
     """
     settings = get_settings()
+
+    # API Key 空值检查
+    if not settings.llm_api_key:
+        logger.error("LLM_API_KEY 未配置，跳过映射")
+        return MappingResult(
+            us_event=us_event,
+            chain_paths=[],
+            a_stocks=[],
+            reasoning="LLM API Key 未配置",
+        )
+
     client = _create_client()
 
     user_prompt = build_user_prompt(us_event, few_shot_examples)
@@ -132,6 +156,10 @@ def map_single_stage(
                 _MAX_RETRIES,
                 exc,
             )
+            if attempt < _MAX_RETRIES:
+                backoff = _RETRY_BACKOFF_BASE ** attempt
+                logger.info("等待 %.0f 秒后重试...", backoff)
+                time.sleep(backoff)
 
     logger.error("LLM API 调用全部失败: %s", last_error)
     return MappingResult(

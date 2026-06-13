@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
+from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 
@@ -15,6 +17,8 @@ from us_cn_mapper.models import (
     USStockEvent,
     VerificationStatus,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _get_db_path() -> str:
@@ -57,6 +61,18 @@ def _ensure_db(db_path: str) -> None:
         )
 
 
+@contextmanager
+def _auto_conn(db_path: str | None = None):
+    """自动管理数据库连接的上下文管理器。"""
+    path = db_path or _get_db_path()
+    _ensure_db(path)
+    conn = sqlite3.connect(path)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
 def get_connection(db_path: str | None = None) -> sqlite3.Connection:
     """获取数据库连接，自动建表。"""
     path = db_path or _get_db_path()
@@ -64,14 +80,35 @@ def get_connection(db_path: str | None = None) -> sqlite3.Connection:
     return sqlite3.connect(path)
 
 
+def _row_to_mapping_result(row: tuple) -> MappingResult:
+    """将数据库查询行反序列化为 MappingResult。"""
+    event = USStockEvent(
+        ticker=row[0],
+        name=row[1],
+        trade_date=date.fromisoformat(row[2]),
+        close_price=row[3],
+        change_pct=row[4],
+        volume=row[5],
+    )
+    try:
+        data = json.loads(row[6])
+    except (json.JSONDecodeError, TypeError):
+        logger.warning("mapping_json 反序列化失败，返回空映射: %s", str(row[6])[:100])
+        data = {}
+    return MappingResult(
+        us_event=event,
+        chain_paths=[MappingPath(**p) for p in data.get("chain_paths", [])],
+        a_stocks=[AStockBeneficiary(**s) for s in data.get("a_stocks", [])],
+        reasoning=data.get("reasoning", ""),
+        verified=VerificationStatus(row[7]),
+        verified_at=datetime.fromisoformat(row[8]) if row[8] else None,
+    )
+
+
 def save_event(event: USStockEvent, conn: sqlite3.Connection | None = None) -> int:
     """保存美股异动事件，返回 event_id。已存在则返回已有 id。"""
-    close_conn = False
-    if conn is None:
-        conn = get_connection()
-        close_conn = True
-
-    try:
+    with _auto_conn() as auto_conn:
+        conn = conn or auto_conn
         row = conn.execute(
             "SELECT id FROM events WHERE ticker = ? AND trade_date = ?",
             (event.ticker, event.trade_date.isoformat()),
@@ -91,21 +128,21 @@ def save_event(event: USStockEvent, conn: sqlite3.Connection | None = None) -> i
                 event.volume,
             ),
         )
-        conn.commit()
         return cursor.lastrowid  # type: ignore[return-value]
-    finally:
-        if close_conn:
-            conn.close()
 
 
-def save_mapping(mapping: MappingResult, conn: sqlite3.Connection | None = None) -> int:
-    """保存映射结果，返回 mapping id。"""
-    close_conn = False
-    if conn is None:
-        conn = get_connection()
-        close_conn = True
+def save_mapping(
+    mapping: MappingResult,
+    conn: sqlite3.Connection | None = None,
+    _skip_commit: bool = False,
+) -> int:
+    """保存映射结果，返回 mapping id。
 
-    try:
+    Args:
+        _skip_commit: 内部参数，事务模式下跳过自动 commit。
+    """
+    with _auto_conn() as auto_conn:
+        conn = conn or auto_conn
         event_id = save_event(mapping.us_event, conn)
         mapping_json = json.dumps(
             {
@@ -125,23 +162,17 @@ def save_mapping(mapping: MappingResult, conn: sqlite3.Connection | None = None)
                 mapping.verified_at.isoformat() if mapping.verified_at else None,
             ),
         )
-        conn.commit()
+        if not _skip_commit:
+            conn.commit()
         return cursor.lastrowid  # type: ignore[return-value]
-    finally:
-        if close_conn:
-            conn.close()
 
 
 def find_verified_mapping(
     ticker: str, conn: sqlite3.Connection | None = None
 ) -> MappingResult | None:
     """查找某美股 ticker 的已验证映射。命中则直接复用。"""
-    close_conn = False
-    if conn is None:
-        conn = get_connection()
-        close_conn = True
-
-    try:
+    with _auto_conn() as auto_conn:
+        conn = conn or auto_conn
         row = conn.execute(
             """
             SELECT e.ticker, e.name, e.trade_date, e.close_price, e.change_pct, e.volume,
@@ -158,26 +189,7 @@ def find_verified_mapping(
         if not row:
             return None
 
-        event = USStockEvent(
-            ticker=row[0],
-            name=row[1],
-            trade_date=date.fromisoformat(row[2]),
-            close_price=row[3],
-            change_pct=row[4],
-            volume=row[5],
-        )
-        data = json.loads(row[6])
-        return MappingResult(
-            us_event=event,
-            chain_paths=[MappingPath(**p) for p in data.get("chain_paths", [])],
-            a_stocks=[AStockBeneficiary(**s) for s in data.get("a_stocks", [])],
-            reasoning=data.get("reasoning", ""),
-            verified=VerificationStatus(row[7]),
-            verified_at=datetime.fromisoformat(row[8]) if row[8] else None,
-        )
-    finally:
-        if close_conn:
-            conn.close()
+        return _row_to_mapping_result(row)
 
 
 def update_verified(
@@ -186,12 +198,8 @@ def update_verified(
     conn: sqlite3.Connection | None = None,
 ) -> None:
     """更新映射的验证状态。"""
-    close_conn = False
-    if conn is None:
-        conn = get_connection()
-        close_conn = True
-
-    try:
+    with _auto_conn() as auto_conn:
+        conn = conn or auto_conn
         conn.execute(
             "UPDATE mappings SET verified = ?, verified_at = ? WHERE id = ?",
             (
@@ -201,9 +209,6 @@ def update_verified(
             ),
         )
         conn.commit()
-    finally:
-        if close_conn:
-            conn.close()
 
 
 def query_mappings_by_date(
@@ -211,15 +216,11 @@ def query_mappings_by_date(
     conn: sqlite3.Connection | None = None,
 ) -> list[MappingResult]:
     """按日期范围查询映射历史。"""
-    close_conn = False
-    if conn is None:
-        conn = get_connection()
-        close_conn = True
-
     if end_date is None:
         end_date = start_date
 
-    try:
+    with _auto_conn() as auto_conn:
+        conn = conn or auto_conn
         rows = conn.execute(
             """
             SELECT e.ticker, e.name, e.trade_date, e.close_price, e.change_pct, e.volume,
@@ -232,28 +233,4 @@ def query_mappings_by_date(
             (start_date.isoformat(), end_date.isoformat()),
         ).fetchall()
 
-        results = []
-        for row in rows:
-            event = USStockEvent(
-                ticker=row[0],
-                name=row[1],
-                trade_date=date.fromisoformat(row[2]),
-                close_price=row[3],
-                change_pct=row[4],
-                volume=row[5],
-            )
-            data = json.loads(row[6])
-            results.append(
-                MappingResult(
-                    us_event=event,
-                    chain_paths=[MappingPath(**p) for p in data.get("chain_paths", [])],
-                    a_stocks=[AStockBeneficiary(**s) for s in data.get("a_stocks", [])],
-                    reasoning=data.get("reasoning", ""),
-                    verified=VerificationStatus(row[7]),
-                    verified_at=datetime.fromisoformat(row[8]) if row[8] else None,
-                )
-            )
-        return results
-    finally:
-        if close_conn:
-            conn.close()
+        return [_row_to_mapping_result(row) for row in rows]

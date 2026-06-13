@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from enum import Enum
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 
@@ -55,7 +56,7 @@ class MappingResult(BaseModel):
     )
     verified_at: datetime | None = Field(default=None, description="验证时间")
     created_at: datetime = Field(
-        default_factory=datetime.now,
+        default_factory=lambda: datetime.now(tz=ZoneInfo("Asia/Shanghai")),
         description="映射创建时间",
     )
 

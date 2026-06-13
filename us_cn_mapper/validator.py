@@ -14,6 +14,9 @@ logger = logging.getLogger(__name__)
 _MAX_RETRIES = 2
 _REQUEST_DELAY = 1.0  # 秒，AKShare 请求间隔
 
+# 概念匹配最小重叠字符数
+_MIN_OVERLAP_CHARS = 2
+
 
 def get_stock_concepts(ticker: str) -> list[str]:
     """获取 A 股标的所属概念板块名称列表。
@@ -55,6 +58,28 @@ def get_stock_concepts(ticker: str) -> list[str]:
     )
 
 
+def _concepts_match(claimed: str, actual: str) -> bool:
+    """判断两个概念名是否匹配。
+
+    使用最长公共子串匹配，要求重叠部分 >= _MIN_OVERLAP_CHARS 个字符，
+    且重叠部分不能是单字符常用词（如"股"、"电"等）。
+    """
+    # 求最长公共子串长度
+    len_claimed = len(claimed)
+    len_actual = len(actual)
+    max_overlap = 0
+
+    for i in range(len_claimed):
+        for j in range(len_actual):
+            k = 0
+            while (i + k < len_claimed and j + k < len_actual
+                   and claimed[i + k] == actual[j + k]):
+                k += 1
+            max_overlap = max(max_overlap, k)
+
+    return max_overlap >= _MIN_OVERLAP_CHARS
+
+
 def validate_mapping(mapping: MappingResult) -> MappingResult:
     """对映射结果进行概念板块交叉验证（best-effort）。
 
@@ -63,20 +88,22 @@ def validate_mapping(mapping: MappingResult) -> MappingResult:
     并继续，不抛异常。
 
     Args:
-        mapping: LLM 映射结果
+        mapping: LLM 映射结果（深拷贝后修改，不影响原对象）
 
     Returns:
-        更新了 concept_match 字段的映射结果
+        更新了 concept_match 字段的映射结果副本
     """
-    claimed_concepts = [p.node for p in mapping.chain_paths]
+    # 深拷贝，避免修改原对象
+    result = mapping.model_copy(deep=True)
+    claimed_concepts = [p.node for p in result.chain_paths]
 
-    for stock in mapping.a_stocks:
+    for stock in result.a_stocks:
         try:
             actual_concepts = get_stock_concepts(stock.ticker)
 
-            # 子串双向匹配：claimed 概念名出现在实际板块名中，或反之
+            # 使用最长公共子串匹配，要求 >= 2 字符重叠
             match_found = any(
-                claimed in actual or actual in claimed
+                _concepts_match(claimed, actual)
                 for claimed in claimed_concepts
                 for actual in actual_concepts
             )
@@ -100,4 +127,4 @@ def validate_mapping(mapping: MappingResult) -> MappingResult:
         # 请求间隔，避免触发限流
         time.sleep(_REQUEST_DELAY)
 
-    return mapping
+    return result

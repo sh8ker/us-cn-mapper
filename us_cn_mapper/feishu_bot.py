@@ -39,6 +39,7 @@ def generate_signature(secret: str, timestamp: str) -> str:
     """
     string_to_sign = f"{timestamp}\n{secret}"
     hmac_code = hmac.new(
+        secret.encode("utf-8"),
         string_to_sign.encode("utf-8"),
         digestmod=hashlib.sha256,
     ).digest()
